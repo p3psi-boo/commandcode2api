@@ -27,10 +27,16 @@ async fn main() {
     let api_base = env::var("COMMANDCODE_API_BASE")
         .unwrap_or_else(|_| "https://api.commandcode.ai".to_string());
     let default_api_key = env::var("COMMANDCODE_API_KEY").ok();
-    let port: u16 = env::var("PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(3000);
+    let port: u16 = match env::var("PORT") {
+        Ok(value) => match value.parse() {
+            Ok(port) => port,
+            Err(_) => {
+                tracing::warn!("Invalid PORT {:?}, using default 3000", value);
+                3000
+            }
+        },
+        Err(_) => 3000,
+    };
     let host: String = env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
 
     let client = Client::builder()
@@ -40,15 +46,33 @@ async fn main() {
         .pool_max_idle_per_host(10)
         .tcp_keepalive(std::time::Duration::from_secs(60))
         .build()
-        .expect("Failed to build reqwest client");
+        .unwrap_or_else(|e| {
+            tracing::error!("Failed to build reqwest client: {}", e);
+            std::process::exit(1);
+        });
 
     let models_json = load_models_json(&client).await;
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let models = models_json
+        .models
+        .iter()
+        .map(|m| types::ModelInfo {
+            id: m.id.clone(),
+            object: "model".to_string(),
+            created: now,
+            owned_by: m.vendor_label.clone().unwrap_or_else(|| m.provider.clone()),
+        })
+        .collect();
 
     let state = Arc::new(AppState {
         client,
         api_base,
         default_api_key,
-        models_json,
+        models,
     });
 
     let app = Router::new()
@@ -58,13 +82,23 @@ async fn main() {
         .layer(CorsLayer::permissive())
         .with_state(state);
 
-    let addr: SocketAddr = format!("{}:{}", host, port)
-        .parse()
-        .expect("Invalid HOST or PORT");
+    let addr: SocketAddr = format!("{}:{}", host, port).parse().unwrap_or_else(|e| {
+        tracing::error!("Invalid HOST or PORT ({}:{}): {}", host, port, e);
+        std::process::exit(1);
+    });
     tracing::info!("Listening on http://{}", addr);
 
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!("Failed to bind {}: {}", addr, e);
+            std::process::exit(1);
+        });
+
+    if let Err(e) = axum::serve(listener, app).await {
+        tracing::error!("Server error: {}", e);
+        std::process::exit(1);
+    }
 }
 
 async fn health() -> &'static str {
@@ -72,26 +106,8 @@ async fn health() -> &'static str {
 }
 
 async fn list_models(State(state): State<Arc<AppState>>) -> axum::Json<types::ModelList> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-
-    let data = state
-        .models_json
-        .models
-        .clone()
-        .into_iter()
-        .map(|m| types::ModelInfo {
-            id: m.id,
-            object: "model".to_string(),
-            created: now,
-            owned_by: m.vendor_label.unwrap_or(m.provider),
-        })
-        .collect();
-
     axum::Json(types::ModelList {
         object: "list".to_string(),
-        data,
+        data: state.models.clone(),
     })
 }

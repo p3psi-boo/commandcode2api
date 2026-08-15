@@ -21,6 +21,7 @@
             rust-analyzer
             pkg-config
             openssl
+            just
           ];
 
           shellHook = ''

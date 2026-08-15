@@ -168,7 +168,7 @@ pub struct ModelList {
     pub data: Vec<ModelInfo>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct ModelInfo {
     pub id: String,
     pub object: String,
@@ -285,6 +285,7 @@ pub struct CcTool {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Deserialize, Clone)]
+#[allow(dead_code)]
 pub struct ModelsJson {
     pub providers: HashMap<String, String>,
     #[serde(default)]
@@ -295,6 +296,7 @@ pub struct ModelsJson {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+#[allow(dead_code)]
 pub struct ProviderGroup {
     pub id: String,
     pub label: String,
@@ -305,6 +307,7 @@ pub struct ProviderGroup {
 
 #[derive(Debug, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
 pub struct ModelDef {
     pub key: String,
     pub id: String,
@@ -324,6 +327,7 @@ pub struct ModelDef {
 
 #[derive(Debug, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
 pub struct PricingEntry {
     pub provider: String,
     pub id: String,
